@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meine Druckwerkstatt</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef1f2;--card:#fff;--ink:#14252b;--mute:#5a6c73;--line:#d5dee1;--side:#103b43;--acc:#8a6400;--gold:#f0bd45;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f191d;--card:#18262b;--ink:#e6f0f2;--mute:#94a9b0;--line:#2b3e45;--side:#0b2a31;--acc:#f0bd45;--bad:#ff8a80}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif}
+nav{position:fixed;inset:0 auto 0 0;width:220px;background:var(--side);padding:24px 12px}
+nav strong{display:block;color:#fff;font-size:1.3rem;margin:0 10px 24px}
+nav a{display:block;color:#cfe3e7;text-decoration:none;padding:10px 12px;border-radius:8px;font-weight:600}
+nav a[aria-current]{background:var(--gold);color:#14252b}
+main{margin-left:220px;padding:28px;max-width:1100px}h1{margin:0 0 4px;font-size:2rem}h3{margin:0 0 8px}
+.card,.stat,.spool,details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px;margin:16px 0}
+.stat b{display:block;font-size:2.2rem;line-height:1.1}
+#printers{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;margin-top:14px}
+input,select,button{font:inherit;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);max-width:100%}
+button{cursor:pointer;font-weight:600}form button{background:var(--gold);border-color:var(--gold);color:#14252b}
+form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}summary{cursor:pointer;font-weight:700}
+.mute{color:var(--mute)}.bad{color:var(--bad);font-weight:700}progress{width:100%;height:12px;accent-color:var(--acc)}
+canvas{width:100%;height:280px;touch-action:none;cursor:grab;background:var(--bg);border-radius:10px}
+.spool{text-align:center}.spool input{width:90px}
+.ring{width:110px;height:110px;margin:auto;border-radius:50%;border:2px solid var(--line);background:radial-gradient(circle,var(--card) 0 18px,var(--line) 19px 25px,var(--c) 26px)}
+[hidden]{display:none!important}
+@media(max-width:720px){nav{inset:auto 0 0 0;width:auto;display:flex;padding:6px;z-index:2}nav strong{display:none}nav a{flex:1;text-align:center;font-size:.8rem;padding:10px 2px}main{margin:0;padding:16px 16px 80px}#printers{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<nav><strong>Druckwerkstatt</strong><a href="#uebersicht">Übersicht</a><a href="#drucker">3D-Drucker</a><a href="#drucken">Drucken</a><a href="#filament">Filament</a><a href="#einstellungen">Einstellungen</a></nav>
+<main>
+<section id="uebersicht">
+<h1>Übersicht</h1><span id="conn" class="mute"></span>
+<div class="grid" id="stats"></div>
+<div class="card" id="alerts"></div>
+</section>
+
+<section id="drucker">
+<h1>3D-Drucker</h1>
+<details><summary>Drucker hinzufügen</summary>
+<form id="pf">
+<input name="name" placeholder="Name" required>
+<input name="model" placeholder="Modell, z. B. A1 mini">
+<input name="serial" placeholder="Seriennummer (für Live-Status)">
+<button>Drucker hinzufügen</button>
+</form></details>
+<div id="printers"></div>
+</section>
+
+<section id="drucken" hidden>
+<h1>Drucken</h1>
+<div class="card">
+<h3>3D-Vorschau</h3>
+<p><input id="mfile" type="file" accept=".stl,.3mf" aria-label="STL- oder 3MF-Datei"> <button id="mremove">Datei entfernen</button></p>
+<p><label>Farbe <select id="mcolor"></select></label> <label>Größe <input id="mscale" type="number" min="1" max="1000" value="100" style="width:90px"> %</label> <label>Anzahl <input id="mcount" type="number" min="1" max="100" value="1" style="width:80px"></label></p>
+<p id="minfo" role="status">Platte: 256 × 256 × 256 mm</p>
+<div id="stage" style="height:420px;background:var(--bg);border-radius:10px;overflow:hidden;touch-action:none"></div>
+</div>
+<h3>Auf den Drucker laden</h3>
+<div class="card">
+<p>Wähle eine in Bambu Studio geslicte Datei (.gcode.3mf).</p>
+<p><select id="target" aria-label="Drucker"></select> <input id="file" type="file" accept=".3mf"> <button id="up">Auf den Drucker laden</button> <button id="unpick">Auswahl entfernen</button> <button id="del" hidden>Vom Drucker löschen</button></p>
+<p id="upmsg" role="status"></p>
+<canvas id="preview" hidden></canvas>
+<div id="job" hidden><ul id="needs"></ul>
+<p><label>Filament aus <select id="slot"><option value="-1">externer Spule<option value="0">AMS-Fach 1<option value="1">AMS-Fach 2<option value="2">AMS-Fach 3<option value="3">AMS-Fach 4</select></label></p>
+<p><label><input id="clear" type="checkbox"> Druckbett ist leer und richtiges Filament geladen</label></p>
+<button id="go">Druck starten</button></div>
+</div>
+</section>
+
+<section id="filament">
+<h1>Filament</h1>
+<details><summary>Filament hinzufügen</summary>
+<form id="ff">
+<input name="name" placeholder="Marke / Farbe" required>
+<select name="type" aria-label="Material"><option>PLA<option>PETG<option>ABS<option>ASA<option>TPU<option>PA<option>PC</select>
+<input name="color" type="color" value="#f0bd45" aria-label="Farbe">
+<input name="grams" type="number" min="0" value="1000" aria-label="Restmenge in Gramm">
+<button>Filament hinzufügen</button>
+</form></details>
+<p><select id="filter" aria-label="Nach Material filtern"><option value="">Alle Materialien<option>PLA<option>PETG<option>ABS<option>ASA<option>TPU<option>PA<option>PC</select></p>
+<div class="grid" id="spools"></div>
+</section>
+
+<section id="einstellungen">
+<h1>Einstellungen</h1>
+<div class="card"><h3>Benachrichtigungen</h3><p>Bei Druckerfehlern, solange das Dashboard geöffnet ist.</p><button id="notify">Benachrichtigungen einschalten</button></div>
+<br><div class="card"><h3>Datensicherung</h3><p>Drucker und Filamente sind nur in diesem Browser gespeichert.</p><button id="export">Sicherung herunterladen</button> <label>Sicherung laden: <input id="import" type="file" accept=".json"></label><p id="msg" role="status"></p></div>
+<br><div class="card"><h3>Live-Status</h3><p>Starte auf deinem Computer <code>python bridge.py</code>. Die Seriennummer im Dashboard muss mit der in <code>config.json</code> übereinstimmen.</p></div>
+</section>
+</main>
+
+<script>
+const $=s=>document.querySelector(s);
+const load=k=>{try{return JSON.parse(localStorage.getItem(k))||[]}catch{return[]}};
+const save=()=>{try{localStorage.setItem('printers',JSON.stringify(printers));localStorage.setItem('spools',JSON.stringify(spools))}catch{}overview()};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let printers=load('printers'),spools=load('spools'),live={};
+const API=location.hostname.endsWith('github.io')?'http://localhost:8765':'';
+const STATES={IDLE:'Frei',PREPARE:'Bereitet vor',SLICING:'Bereitet vor',RUNNING:'Druckt',PAUSE:'Pausiert',FINISH:'Fertig',FAILED:'Fehlgeschlagen'};
+const BUSY=['PREPARE','SLICING','RUNNING','PAUSE'];
+const views={},seen={};
+const dur=s=>s==null?'unbekannt':`${Math.floor(Math.round(s/60)/60)} h ${Math.round(s/60)%60} min`;
+
+function overview(){
+  const busy=printers.filter(p=>p.serial?live[p.serial]?.online&&BUSY.includes(live[p.serial].state):p.state==='Beschäftigt').length;
+  const low=spools.filter(s=>s.grams<200);
+  const kg=spools.reduce((a,s)=>a+ +s.grams,0)/1000;
+  $('#stats').innerHTML=[[printers.length,'Drucker'],[busy,'gerade beschäftigt'],[spools.length,'Spulen'],[kg.toLocaleString('de-DE',{maximumFractionDigits:2})+' kg','Filament auf Lager']].map(([n,t])=>`<div class="stat"><b>${n}</b>${t}</div>`).join('');
+  const list=[...printers.filter(p=>live[p.serial]?.error||live[p.serial]?.state==='FAILED').map(p=>`<p class="bad">${esc(p.name)}: ${esc(live[p.serial].error||'Druck fehlgeschlagen')}</p>`),
+    ...low.map(s=>`<p>${esc(s.name)} (${esc(s.type)}) ist fast leer: ${+s.grams} g</p>`)];
+  $('#alerts').innerHTML='<h3>Hinweise</h3>'+(list.join('')||'<p class="mute">Keine Fehler oder fast leeren Spulen eingetragen.</p>');
+}
+
+function renderPrinters(){
+  $('#printers').innerHTML=printers.length?'':'<p class="mute">Noch kein Drucker. Füge oben deinen ersten hinzu.</p>';
+  for(const k in views)delete views[k];
+  printers.forEach((p,i)=>{
+    const d=document.createElement('div');d.className='card';
+    d.innerHTML=`<h3>${esc(p.name)} <span class="mute">${esc(p.model)}</span></h3>
+    <div class="info">${p.serial?'<p class="mute">Warte auf Live-Status …</p>':''}</div>${p.serial?'<canvas hidden></canvas>':`<select class="man"><option>Frei<option>Beschäftigt</select> <input class="job" placeholder="Was wird gedruckt?" value="${esc(p.job)}">`}
+    <p><button class="del">Drucker entfernen</button></p>`;
+    d.querySelector('.del').onclick=()=>{if(d.querySelector('.del').textContent!=='Wirklich entfernen?'){d.querySelector('.del').textContent='Wirklich entfernen?';return}printers.splice(i,1);save();renderPrinters()};
+    if(!p.serial){const m=d.querySelector('.man');m.value=p.state||'Frei';m.onchange=()=>{p.state=m.value;save()};d.querySelector('.job').onchange=e=>{p.job=e.target.value;save()}}
+    else views[p.serial]={info:d.querySelector('.info'),canvas:d.querySelector('canvas'),key:null};
+    $('#printers').append(d);
+  });
+}
+
+function sensors(s){
+  const t=(n,soll)=>n==null?'–':`${Math.round(n)} °C${soll?` (Ziel ${Math.round(soll)} °C)`:''}`,f=s.filament;
+  return `<p>Düse: ${t(s.nozzle,s.nozzle_target)}<br>Druckbett: ${t(s.bed,s.bed_target)}<br>Geladen: ${f?`<span style="display:inline-block;width:12px;height:12px;border-radius:50%;border:1px solid var(--line);background:${esc(f.color||'transparent')}"></span> ${esc(f.name||f.type)}, ${esc(f.slot)}`:'kein Filament'}</p>`;
+}
+
+function stock(f){
+  const have=Math.max(0,...spools.filter(s=>f.type?.startsWith(s.type)).map(s=>+s.grams));
+  return `<li>${esc(f.type)}: ${+f.grams} g benötigt, ${have>=f.grams?'genug auf einer Spule':`<span class="bad">größte passende Spule hat nur ${have} g</span>`}</li>`;
+}
+
+async function model(serial,v){
+  try{
+    const m=await (await fetch(`${API}/model?serial=${encodeURIComponent(serial)}`)).json();
+    v.model=m;v.canvas.hidden=!m.segments?.length;
+    if(!v.canvas.hidden)viewer(v.canvas,m.segments);
+    if(m.error)v.key=null;
+  }catch{v.key=null}
+}
+
+function viewer(c,seg){
+  const mid=i=>{let lo=1e9,hi=-1e9;seg.forEach(s=>{lo=Math.min(lo,s[i]);hi=Math.max(hi,s[i])});return(lo+hi)/2};
+  const cx=mid(0),cy=mid(1),cz=mid(4);
+  let r=1;seg.forEach(s=>r=Math.max(r,Math.hypot(s[0]-cx,s[1]-cy,s[4]-cz)));
+  let a=.7,b=.5,drag;
+  const draw=c.draw=()=>{
+    if(!c.clientWidth)return;
+    const w=c.width=c.clientWidth,h=c.height=c.clientHeight,g=c.getContext('2d'),k=Math.min(w,h)/2.2/r;
+    g.strokeStyle=getComputedStyle(document.body).getPropertyValue('--acc');g.beginPath();
+    const pt=(x,y,z)=>{x-=cx;y-=cy;z-=cz;const X=x*Math.cos(a)-y*Math.sin(a),Y=x*Math.sin(a)+y*Math.cos(a);return[w/2+X*k,h/2-(z*Math.cos(b)+Y*Math.sin(b))*k]};
+    seg.forEach(s=>{g.moveTo(...pt(s[0],s[1],s[4]));g.lineTo(...pt(s[2],s[3],s[4]))});g.stroke();
+  };
+  c.onpointerdown=e=>{drag=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)};
+  c.onpointerup=c.onpointercancel=()=>drag=null;
+  c.onpointermove=e=>{if(!drag)return;a+=(e.clientX-drag[0])/100;b=Math.max(-1.5,Math.min(1.5,b+(e.clientY-drag[1])/100));drag=[e.clientX,e.clientY];draw()};
+  draw();
+}
+
+function alarm(p,s){
+  const err=s.error||(s.state==='FAILED'?'Druck fehlgeschlagen':'');
+  if(err&&seen[p.serial]!==err&&window.Notification?.permission==='granted')new Notification(`Fehler: ${p.name}`,{body:err});
+  seen[p.serial]=err;return err;
+}
+
+async function poll(){
+  if(printers.some(p=>p.serial))try{
+    live=await (await fetch(API+'/status')).json();
+    $('#conn').textContent='Brücke verbunden';
+    for(const p of printers){
+      const v=views[p.serial];if(!v)continue;
+      const s=live[p.serial];
+      if(!s?.online){v.info.innerHTML='<p class="mute">Offline. Prüfe Seriennummer, config.json und ob der Drucker an ist.</p>';continue}
+      const err=alarm(p,s),busy=BUSY.includes(s.state),key=s.job+'|'+s.file;
+      if(s.job&&v.key!==key){v.key=key;v.model=null;v.canvas.hidden=true;model(p.serial,v)}
+      const m=v.model;
+      v.info.innerHTML=`<p><b>${STATES[s.state]||esc(s.state)}</b>${busy?' (beschäftigt)':''}</p>${sensors(s)}${err?`<p class="bad">${esc(err)}</p>`:''}
+      ${s.job?`<p>${esc(s.job)}</p><progress max="100" value="${+s.percent||0}"></progress>
+      <p>${+s.percent||0} %, Schicht ${+s.layer||0}/${+s.layers||0}<br>Restzeit: ${dur(busy?s.remaining*60:0)}<br>Läuft seit: ${busy?dur(s.elapsed):'–'}<br>Geplante Dauer: ${dur(m?.seconds)}</p>
+      ${m?.filaments?.length?`<ul>${m.filaments.map(stock).join('')}</ul>`:`<p class="mute">${m?esc(m.error||'Keine Filamentdaten'):'Lade Modell …'}</p>`}`:''}`;
+    }
+  }catch{live={};$('#conn').textContent='Brücke nicht erreichbar. Läuft bridge.py?'}
+  overview();setTimeout(poll,5000);
+}
+
+function renderSpools(){
+  const f=$('#filter').value,shown=spools.filter(s=>!f||s.type===f);
+  $('#spools').innerHTML=shown.length?'':'<p class="mute">Keine Spule in dieser Ansicht.</p>';
+  shown.forEach(s=>{
+    const d=document.createElement('div');d.className='spool';
+    d.innerHTML=`<div class="ring" style="--c:${esc(s.color)}"></div><p><b>${esc(s.name)}</b><br>${esc(s.type)}${s.grams<200?' <span class="bad">fast leer</span>':''}</p>
+    <input type="number" min="0" value="${+s.grams}" aria-label="Restmenge"> g<br><br><button>Entfernen</button>`;
+    d.querySelector('input').onchange=e=>{s.grams=+e.target.value;save();renderSpools()};
+    const btn=d.querySelector('button');
+    btn.onclick=()=>{if(btn.textContent==='Entfernen'){btn.textContent='Wirklich entfernen?';return}spools.splice(spools.indexOf(s),1);save();renderSpools()};
+    $('#spools').append(d);
+  });
+}
+
+function route(){
+  const ids=[...document.querySelectorAll('section')].map(s=>s.id);
+  const id=ids.includes(location.hash.slice(1))?location.hash.slice(1):ids[0];
+  document.querySelectorAll('section').forEach(s=>s.hidden=s.id!==id);
+  document.querySelectorAll('nav a').forEach(a=>a.hash==='#'+id?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+  document.querySelectorAll('canvas').forEach(c=>c.draw?.());
+}
+
+const add=(form,list,done)=>$(form).onsubmit=e=>{e.preventDefault();list().push(Object.fromEntries(new FormData(e.target)));save();e.target.reset();done()};
+add('#pf',()=>printers,renderPrinters);add('#ff',()=>spools,renderSpools);
+$('#filter').onchange=renderSpools;
+$('#notify').onclick=async()=>{const r=window.Notification?await Notification.requestPermission():'';$('#notify').textContent=r==='granted'?'Benachrichtigungen sind an':'Benachrichtigungen nicht erlaubt'};
+$('#export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({printers,spools})],{type:'application/json'}));a.download='werkstatt-sicherung.json';a.click()};
+$('#import').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!Array.isArray(d.printers)||!Array.isArray(d.spools))throw 0;printers=d.printers;spools=d.spools;save();renderPrinters();renderSpools();$('#msg').textContent='Sicherung geladen.'}catch{$('#msg').textContent='Diese Datei ist keine gültige Sicherung.'}};
+const reset=()=>{$('#job').hidden=$('#preview').hidden=true;$('#clear').checked=false};
+function targets(){const old=$('#target').value;$('#target').innerHTML=printers.filter(p=>p.serial).map(p=>`<option value="${esc(p.serial)}">${esc(p.name)}`).join('');if(old)$('#target').value=old}
+const post=async(path,body)=>{const r=await fetch(API+path,{method:'POST',body,headers:{'Content-Type':'application/octet-stream'}});if(!r.ok)throw Error('Brücke hat abgelehnt. Prüfe "origin" in config.json.');const d=await r.json();if(d.error)throw Error(d.error);return d};
+let ready='';
+$('#file').onchange=$('#target').onchange=()=>{reset();$('#upmsg').textContent=''};
+$('#up').onclick=async()=>{
+  const f=$('#file').files[0],serial=$('#target').value;reset();
+  if(!serial||!f){$('#upmsg').textContent='Wähle einen Drucker mit Seriennummer und eine Datei.';return}
+  $('#upmsg').textContent='Wird hochgeladen …';$('#up').disabled=true;
+  try{
+    const m=await post(`/upload?serial=${encodeURIComponent(serial)}&name=${encodeURIComponent(f.name)}`,f);
+    ready=serial;$('#del').hidden=false;$('#upmsg').textContent=`Liegt auf dem Drucker. Geplante Dauer: ${dur(m.seconds)}`;
+    $('#needs').innerHTML=m.filaments.map(stock).join('');$('#job').hidden=false;
+    if(m.segments.length){$('#preview').hidden=false;viewer($('#preview'),m.segments)}
+  }catch(e){$('#upmsg').textContent='Upload fehlgeschlagen: '+e.message}
+  $('#up').disabled=false;
+};
+$('#go').onclick=async()=>{
+  if(!$('#clear').checked){$('#upmsg').textContent='Bestätige zuerst, dass das Druckbett leer ist.';return}
+  $('#go').disabled=true;
+  try{await post(`/print?serial=${encodeURIComponent(ready)}&slot=${$('#slot').value}`);reset();$('#upmsg').textContent='Startbefehl gesendet. Prüfe am Drucker, ob der Druck anläuft.'}
+  catch(e){$('#upmsg').textContent='Start fehlgeschlagen: '+e.message}
+  $('#go').disabled=false;
+};
+$('#unpick').onclick=()=>{$('#file').value='';reset();$('#upmsg').textContent=''};
+$('#del').onclick=async()=>{
+  try{await post(`/delete?serial=${encodeURIComponent(ready)}`);$('#del').hidden=true;$('#file').value='';reset();$('#upmsg').textContent='Datei vom Drucker gelöscht.'}
+  catch(e){$('#upmsg').textContent='Löschen fehlgeschlagen: '+e.message}
+};
+addEventListener('hashchange',()=>{targets();route()});
+targets();
+renderPrinters();renderSpools();overview();route();poll();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fflate@0.6.9/umd/index.js"></script>
+<script>
+(()=>{
+const el=id=>document.getElementById(id),stage=el('stage');
+if(!window.THREE){el('minfo').textContent='3D-Bibliothek konnte nicht geladen werden.';return}
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,1,3000);
+cam.up.set(0,0,1);cam.position.set(0,-460,330);
+const ren=new THREE.WebGLRenderer({antialias:true,alpha:true});stage.append(ren.domElement);
+const ctl=new THREE.OrbitControls(cam,ren.domElement);
+const draw=()=>ren.render(scene,cam);ctl.addEventListener('change',draw);ctl.update();
+scene.add(new THREE.HemisphereLight(0xffffff,0x444444,.9));
+const sun=new THREE.DirectionalLight(0xffffff,.5);sun.position.set(100,-200,300);scene.add(sun);
+const plate=new THREE.Mesh(new THREE.BoxGeometry(256,256,2),new THREE.MeshStandardMaterial({color:0x34393d}));
+plate.position.z=-1.05;
+const grid=new THREE.GridHelper(256,16,0x8a9296,0x5b6266);grid.rotation.x=Math.PI/2;
+const box=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(256,256,256)),new THREE.LineBasicMaterial({color:0x8a9296,transparent:true,opacity:.35}));
+box.position.z=128;
+const parts=new THREE.Group();scene.add(plate,grid,box,parts);
+const mat=new THREE.MeshStandardMaterial({color:0xf0bd45,roughness:.6,side:THREE.DoubleSide});
+let base=null,size;
+
+new ResizeObserver(()=>{const w=stage.clientWidth,h=stage.clientHeight;if(!w)return;ren.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();draw()}).observe(stage);
+
+// 3MF selbst lesen, auch Bambu-Projekte mit ausgelagerten Objekten
+function read3mf(buf){
+  const zip=fflate.unzipSync(new Uint8Array(buf)),docs={};
+  const doc=p=>{p=p.replace(/^\//,'');if(!zip[p])throw Error('Teil fehlt: '+p);return docs[p]??=new DOMParser().parseFromString(fflate.strFromU8(zip[p]),'application/xml')};
+  const tags=(n,t)=>[...n.getElementsByTagNameNS('*',t)];
+  const matrix=s=>{const m=new THREE.Matrix4();if(s){const v=s.trim().split(/\s+/).map(Number);m.set(v[0],v[3],v[6],v[9],v[1],v[4],v[7],v[10],v[2],v[5],v[8],v[11],0,0,0,1)}return m};
+  const object=(path,id)=>{
+    const o=tags(doc(path),'object').find(o=>o.getAttribute('id')===id),g=new THREE.Group();
+    const mesh=tags(o,'mesh')[0];
+    if(mesh){
+      const v=tags(mesh,'vertex').map(p=>['x','y','z'].map(a=>+p.getAttribute(a)));
+      const pos=tags(mesh,'triangle').flatMap(t=>['v1','v2','v3'].flatMap(a=>v[+t.getAttribute(a)]));
+      const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geo.computeVertexNormals();
+      g.add(new THREE.Mesh(geo,mat));
+    }
+    tags(o,'component').forEach(c=>{
+      const ext=[...c.attributes].find(a=>a.localName==='path');
+      const child=object(ext?ext.value:path,c.getAttribute('objectid'));
+      child.applyMatrix4(matrix(c.getAttribute('transform')));g.add(child);
+    });
+    return g;
+  };
+  const main='3D/3dmodel.model',root=doc(main).documentElement,all=new THREE.Group();
+  tags(root,'item').forEach(i=>{const o=object(main,i.getAttribute('objectid'));o.applyMatrix4(matrix(i.getAttribute('transform')));all.add(o)});
+  all.scale.setScalar({micron:.001,centimeter:10,inch:25.4,foot:304.8,meter:1000}[root.getAttribute('unit')]||1);
+  return all;
+}
+
+function arrange(){
+  parts.clear();
+  if(!base)return draw();
+  const s=Math.max(1,+el('mscale').value||100)/100,n=Math.min(100,Math.max(1,parseInt(el('mcount').value)||1));
+  const w=size.x*s,d=size.y*s,hi=size.z*s,gap=5;
+  const fit=w<=256&&d<=256&&hi<=256?Math.floor((256+gap)/(w+gap))*Math.floor((256+gap)/(d+gap)):0;
+  const shown=fit?Math.min(n,fit):1;
+  const cols=fit?Math.min(shown,Math.floor((256+gap)/(w+gap))):1,rows=Math.ceil(shown/cols);
+  for(let i=0;i<shown;i++){
+    const c=base.clone();c.scale.setScalar(s);
+    c.position.set((i%cols-(cols-1)/2)*(w+gap),(Math.floor(i/cols)-(rows-1)/2)*(d+gap),0);parts.add(c);
+  }
+  const info=el('minfo');
+  info.textContent=`Ein Teil: ${w.toFixed(1)} × ${d.toFixed(1)} × ${hi.toFixed(1)} mm. `+(!fit?'Zu groß für die Platte!':n>fit?`Nur ${fit} Stück passen auf die Platte.`:`${n} Stück passen auf die Platte.`);
+  info.className=!fit||n>fit?'bad':'';
+  draw();
+}
+
+el('mfile').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  el('minfo').textContent='Modell wird geladen …';
+  try{
+    const buf=await f.arrayBuffer();let obj;
+    if(/\.stl$/i.test(f.name))obj=new THREE.Mesh(new THREE.STLLoader().parse(buf),mat);
+    else if(/\.3mf$/i.test(f.name))obj=read3mf(buf);
+    else throw Error('Nur STL oder 3MF');
+    const bb=new THREE.Box3().setFromObject(obj);
+    if(bb.isEmpty())throw Error('Kein Modell in der Datei');
+    size=bb.getSize(new THREE.Vector3());
+    const mid=bb.getCenter(new THREE.Vector3());
+    obj.position.sub(new THREE.Vector3(mid.x,mid.y,bb.min.z));
+    base=new THREE.Group();const wrap=new THREE.Group();wrap.add(obj);base.add(wrap);
+    el('mscale').value=100;el('mcount').value=1;arrange();
+  }catch(err){base=null;arrange();el('minfo').textContent='Konnte die Datei nicht anzeigen: '+err.message}
+};
+el('mscale').oninput=el('mcount').oninput=arrange;
+el('mremove').onclick=()=>{el('mfile').value='';base=null;el('mscale').value=100;el('mcount').value=1;arrange();el('minfo').className='';el('minfo').textContent='Platte: 256 × 256 × 256 mm'};
+
+function colors(){
+  const old=el('mcolor').value;
+  el('mcolor').innerHTML=spools.map(s=>`<option value="${esc(s.color)}">${esc(s.name)} (${esc(s.type)})`).join('')||'<option value="#f0bd45">Noch kein Filament eingetragen';
+  if([...el('mcolor').options].some(o=>o.value===old))el('mcolor').value=old;
+  mat.color.set(el('mcolor').value);draw();
+}
+el('mcolor').onchange=()=>{mat.color.set(el('mcolor').value);draw()};
+addEventListener('hashchange',colors);colors();
+})();
+</script>
+</body>
+</html>
